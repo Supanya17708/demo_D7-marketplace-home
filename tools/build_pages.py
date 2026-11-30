@@ -20,6 +20,7 @@ def head(title_th, title_en, page_css):
 <html lang="th">
 <head>
 <meta charset="utf-8">
+<meta name="robots" content="noindex, nofollow">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title data-en-title="{title_en}">{title_th}</title>
 <link rel="icon" href="{I}logo-gold.webp">
