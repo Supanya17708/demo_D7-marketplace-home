@@ -192,6 +192,8 @@ HOME_CSS = r'''
 .ncols{display:grid;grid-template-columns:588px 564px;margin-top:10px}
 .feat{display:flex;flex-direction:column;justify-content:flex-end;text-decoration:none;color:inherit;padding-bottom:3px}
 .feat h3{margin:12px 0 0;font-size:22px;font-weight:700}
+.feat img{width:564px;height:293px;border-radius:25px;object-fit:cover;display:block;margin:0 0 19px -3px;transition:transform .35s}
+.feat:hover img{transform:scale(1.02)}
 .ntag{display:inline-flex;align-items:center;height:24px;border-radius:12px;background:#EAF4EE;color:var(--green);font-size:12px;font-weight:700;padding:0 10px;width:max-content}
 .nlist{display:flex;flex-direction:column;gap:16px}
 .ncard{display:block;height:97px;border-radius:20px;background:#fff;padding:20px;text-decoration:none;color:inherit;transition:box-shadow .2s,transform .2s}
@@ -277,6 +279,7 @@ HOME_CSS = r'''
  .news h2{font-size:28px}
  .ncols{grid-template-columns:1fr;gap:20px}
  .feat{order:2}
+ .feat img{width:100%;height:auto;aspect-ratio:564/293;margin:0 0 14px;border-radius:20px}
  .ncard{height:auto}
  .promo{height:auto;padding-bottom:40px}
  .promo .in{width:auto;padding:32px 16px 0}
@@ -441,7 +444,7 @@ def build_index():
 <div class="in">
  {t('ข่าวสารและกิจกรรม', 'News &amp; events', 'h2', attrs='id="news-h"')}
  <div class="ncols">
-  <a class="feat" href="news-detail.html">{t('กิจกรรม', 'Event', 'span', 'ntag')}{t('D7 มีของขวัญมาให้ในงาน “ Merry Coffee X\' Mas', 'D7 brings gifts to “Merry Coffee X\'Mas”', 'h3')}</a>
+  <a class="feat" href="news-detail.html"><img src="{I}news-feature.webp" alt="พรีเซนเตอร์ D7 ในธีมคริสต์มาส" loading="lazy">{t('กิจกรรม', 'Event', 'span', 'ntag')}{t('D7 มีของขวัญมาให้ในงาน “ Merry Coffee X\' Mas', 'D7 brings gifts to “Merry Coffee X\'Mas”', 'h3')}</a>
   <div><div class="nlist">{news_html}</div><a class="nall" href="news.html" data-en="All news →">ดูข่าวทั้งหมด →</a></div>
  </div>
 </div>
