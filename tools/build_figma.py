@@ -55,6 +55,14 @@ LINKS = {
 }
 PAGE_LINKS = {'news.html': {'อ่านเพิ่มเติม →': 'news-detail.html'}}
 
+# Interactive bits Figma only draws (wired up by assets/figma-ui.js)
+INPUT_VALUES = {'D7-000118', '🔍 กาแฟเย็น'}          # drawn as a filled-in value, not a placeholder
+SELECT_OPTIONS = {
+    'แนะนำ ▾': ['แนะนำ', 'ขายดี', 'ใหม่ล่าสุด', 'ราคา: ต่ำ → สูง', 'ราคา: สูง → ต่ำ'],
+    'ช่วงราคา ▾': ['ช่วงราคา', 'ต่ำกว่า ฿30', '฿30 – ฿100', '฿100 – ฿300', 'มากกว่า ฿300'],
+    'สอบถามสินค้า': ['สอบถามสินค้า', 'สถานะคำสั่งซื้อ', 'การจัดส่ง', 'ตัวแทนจำหน่าย / เอเย่น', 'อื่น ๆ'],
+}
+
 THAI_CHUNK = re.compile(r'[^\s]*[\u0e00-\u0e7f][^\s]*')
 HDR_H = 109        # height of the shared Header component
 AUTO_LH = None     # Figma "auto" line height -> CSS normal (same Noto Sans Thai metrics)
@@ -110,6 +118,7 @@ class Page:
         self.images = {}   # hash -> needed css width
         self.over_header = False
         self.in_link = False
+        self.input_box = None   # box currently rendered as a form field
 
     # ---------- helpers
     def pos(self, n, dy=0):
@@ -171,7 +180,8 @@ class Page:
             st = f'left:{px(n["x"])};top:{px(n["y"] + dy)}'
             if n.get('op', 1) < 1:
                 st += f';opacity:{n["op"]:g}'
-            svg = n['svg'].replace('<svg ', f'<svg class="gfv" style="{st}" aria-hidden="true" ', 1)
+            dn = f' data-n="{html.escape(n.get("n", ""))}"' if n.get('n') else ''
+            svg = n['svg'].replace('<svg ', f'<svg class="gfv" style="{st}" aria-hidden="true"{dn} ', 1)
             return svg
         if k == 'text':
             return self.text(n, dy)
@@ -229,10 +239,24 @@ class Page:
         if linked:
             tag, attr = 'a', f' href="{self.links[label]}"'
             self.in_link = True
+        name = n.get('n', '')
+        sel = SELECT_OPTIONS.get(label)
+        field = (not sel and not linked and n.get('s') and n['h'] < 100 and
+                 (name in ('input', 'inp') or (label.startswith('🔍') and n['w'] > 200)))
+        if not linked:
+            attr += f' data-n="{html.escape(name)}"'
+            if label and len(label) <= 60:
+                attr += f' data-l="{html.escape(label)}"'
+        if field:
+            self.input_box = n
         inner = ''.join(self.img_html(p, n['w'], n['h'], rad) for p in imgs)
         inner += ''.join(self.node(c) for c in n.get('kids', []))
+        self.input_box = None
         if linked:
             self.in_link = False
+        if sel:
+            inner += ('<select class="gsel" aria-label="' + html.escape(sel[0]) + '">' +
+                      ''.join(f'<option>{html.escape(o)}</option>' for o in sel) + '</select>')
         if inner_sh:
             inner += f'<i class="gfo" style="box-shadow:{",".join(inner_sh)}{";" + rad if rad else ""}"></i>'
         if n.get('s'):
@@ -260,6 +284,37 @@ class Page:
         elif rad:
             r = ';' + rad
         return f'<i class="gfo" style="inset:{px(ins)};border:0 {style} {col};{bw}{r}"></i>'
+
+    def field(self, n, st):
+        box = self.input_box
+        full = ''.join(s['c'] for s in n['seg']).strip()
+        x, y = n['m'][0][2], n['m'][1][2]
+        st = [v for v in st if not v.startswith(('left:', 'width:', 'height:', 'justify', 'align', 'white-space'))]
+        st.insert(0, f'left:{px(x)};right:{px(x)}')
+        ta = box['h'] > 70
+        st.insert(1, f'top:{px(y)};bottom:{px(y)}' if ta else 'top:0;bottom:0')
+        icon = ''
+        if full.startswith('🔍'):
+            full = full[1:].strip()
+            st.append('padding-left:1.55em')
+            icon = (f'<div class="gft" style="left:{px(x)};top:{px(y)};width:auto;height:{px(n["h"])};'
+                    f'font-size:{px(n["seg"][0]["fs"])};line-height:{px(n["h"])};pointer-events:none">🔍</div>')
+        val = html.escape(full)
+        attrs = f'aria-label="{val}"'
+        if ('🔍 ' + full) in INPUT_VALUES or full in INPUT_VALUES:
+            attrs += f' value="{val}"'
+        else:
+            attrs += f' placeholder="{val}"'
+            st = [('--ph:' + v[6:]) if v.startswith('color:') else v for v in st]
+        if full.startswith('08x'):
+            attrs += ' type="tel" inputmode="tel" maxlength="12"'
+        elif re.fullmatch(r'x{5,6}', full):
+            attrs += f' inputmode="numeric" maxlength="{len(full)}"'
+        elif icon:
+            attrs += ' type="search" enterkeyhint="search"'
+        if ta:
+            return f'<textarea class="gin" {attrs.replace(" value=", " data-v=")} style="{";".join(st)}"></textarea>'
+        return icon + f'<input class="gin" {attrs} style="{";".join(st)}">'
 
     def text(self, n, dy):
         st = self.pos(n, dy)
@@ -307,6 +362,8 @@ class Page:
             parts.append(f'<span style="{";".join(ss)}">{txt}</span>' if ss else txt)
         inner = ''.join(parts)
         label = full.strip()
+        if self.input_box is not None:
+            return self.field(n, st)
         tag, attr = 'div', ''
         if not self.in_link and label in self.links and (segs[0].get('td') or n['w'] < 300):
             tag, attr = 'a', f' href="{self.links[label]}"'
@@ -346,7 +403,7 @@ class Page:
         out += header(over=bool(over), current=current)
         out += (f'<main class="fpg" data-w="1280" style="height:{px(H)};{rootbg}">\n' + ''.join(bands) +
                 f'\n<div class="fst">\n' + '\n'.join(body) + '\n</div></main>\n')
-        out += footer() + tail()
+        out += footer() + tail('<script src="assets/figma-ui.js"></script>')
         return out
 
 
