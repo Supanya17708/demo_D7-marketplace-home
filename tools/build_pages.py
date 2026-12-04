@@ -593,6 +593,6 @@ def build_about():
     (ROOT / 'about.html').write_text(body + tail(), encoding='utf-8')
 
 if __name__ == '__main__':
-    build_index()
-    build_about()
-    print('built index.html, about.html')
+    # index.html and about.html are now generated from Figma by tools/build_figma.py,
+    # together with the other storefront pages. This file keeps the shared head/header/footer.
+    print('Run tools/build_figma.py instead (it rebuilds all storefront pages from Figma).')

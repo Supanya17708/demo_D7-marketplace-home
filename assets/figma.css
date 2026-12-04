@@ -1,0 +1,18 @@
+/* Pages generated from Figma by tools/build_figma.py: every layer is placed exactly as in the 1280px design */
+.fpg{position:relative;width:max(100%,1280px);overflow:hidden}
+.fband{position:absolute;left:0;right:0}
+.fst{position:absolute;top:0;left:50%;margin-left:-640px;width:1280px;height:100%;overflow:hidden}
+.gfb,.gft,.gfv,.gfo{position:absolute;box-sizing:border-box}
+.gfb{display:block;color:inherit;text-decoration:none}
+.gfi{position:absolute;left:0;top:0;width:100%;height:100%;display:block;max-width:none;overflow:hidden}
+.gfi img{position:absolute;max-width:none;display:block}
+.gfo{pointer-events:none}
+.gft{display:flex;flex-direction:column;margin:0;white-space:pre-wrap;font-family:'Noto Sans Thai',system-ui,sans-serif;text-decoration:none}
+.gft p{margin:0}
+.gfv{overflow:visible}
+a.gfb,a.gft{cursor:pointer;transition:filter .2s,opacity .2s}
+a.gfb:hover{filter:brightness(1.08)}
+a.gft:hover{opacity:.75}
+.hdr:not(.over) .ib .n{background:var(--green);color:#fff}
+.gft .nw{white-space:nowrap}
+@media (max-width:900px){.hdr.over{position:relative;background:#005E2A}}

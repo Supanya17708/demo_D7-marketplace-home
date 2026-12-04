@@ -1,0 +1,387 @@
+#!/usr/bin/env python3
+"""Builds every storefront page (desktop web view) straight from the Figma file
+"หน้าร้าน (Storefront)" so the demo matches the design 1:1.
+
+Input : tools/figma/<frame-id>.json  (layer tree exported from Figma: positions, fills,
+        strokes, effects, text runs, inline SVG for vector icons)
+Images: assets/fig/<hash12>.webp      (original Figma image fills, resized for 2x screens)
+Shared header / footer / demo banner / TH-EN switch come from tools/build_pages.py.
+
+Run from the repo root:  python3 tools/build_figma.py
+Optional, to refresh images from raw Figma downloads (files named by image hash):
+    python3 tools/build_figma.py --raw /path/to/raw
+"""
+import html, json, math, pathlib, re, sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / 'tools'))
+from build_pages import head, header, footer, tail  # noqa: E402
+
+FIG = ROOT / 'tools' / 'figma'
+IMG = 'assets/fig/'
+
+# page file -> (Figma frame id, Thai title, English title)
+PAGES = {
+    'index.html':        ('6:2',    'D7 · หน้าแรก', 'D7 · Home'),
+    'about.html':        ('6:294',  'D7 · เกี่ยวกับเรา', 'D7 · About us'),
+    'products.html':     ('7:91',   'D7 · สินค้าทั้งหมด', 'D7 · Products'),
+    'product.html':      ('7:303',  'D7 · รายละเอียดสินค้า', 'D7 · Product'),
+    'cart.html':         ('9:203',  'D7 · ตะกร้าสินค้า', 'D7 · Cart'),
+    'checkout.html':     ('9:337',  'D7 · ชำระเงิน', 'D7 · Checkout'),
+    'login.html':        ('9:485',  'D7 · เข้าสู่ระบบ', 'D7 · Sign in'),
+    'account.html':      ('9:578',  'D7 · บัญชีของฉัน', 'D7 · My account'),
+    'tracking.html':     ('9:705',  'D7 · ติดตามพัสดุ', 'D7 · Track order'),
+    'news.html':         ('9:808',  'D7 · ข่าวสารกิจกรรม', 'D7 · News & events'),
+    'promotions.html':   ('10:539', 'D7 · โปรโมชั่น', 'D7 · Promotions'),
+    'contact.html':      ('10:672', 'D7 · ติดต่อเรา', 'D7 · Contact us'),
+    'news-detail.html':  ('10:765', 'D7 · ข่าวสาร', 'D7 · News'),
+    'order-result.html': ('11:707', 'D7 · ผลการสั่งซื้อ', 'D7 · Order result'),
+    'search.html':       ('11:872', 'D7 · ค้นหา', 'D7 · Search'),
+}
+
+# Buttons / links: exact visible label -> target page
+LINKS = {
+    'ใส่ตะกร้า': 'cart.html', 'ซื้อเลย': 'cart.html', 'ซื้อเลย ฿25': 'cart.html',
+    'ดูเครื่องดื่มนี้': 'product.html', 'ดูสินค้า': 'product.html',
+    'เครื่องดื่มทั้งหมด ›': 'products.html', 'ดูผลิตภัณฑ์ทั้งหมด': 'products.html',
+    'ดูสินค้าของเรา': 'products.html', '← เลือกซื้อสินค้าต่อ': 'products.html', 'ช้อปต่อ': 'products.html',
+    'ดูข่าวทั้งหมด →': 'news.html', 'ช้อปโปรนี้': 'promotions.html', 'โปรทั้งหมด ›': 'promotions.html',
+    'ดำเนินการสั่งซื้อ': 'checkout.html', 'ชำระเงิน [ยอดรวม]': 'order-result.html',
+    'ติดตามออเดอร์': 'tracking.html', 'ติดตาม': 'tracking.html', 'กลับหน้าแรก': 'index.html',
+    'ยืนยันรหัส': 'account.html', 'ดำเนินการต่อด้วย LINE': 'account.html',
+    'ดำเนินการต่อด้วย Google': 'account.html', 'ดำเนินการต่อด้วย Facebook': 'account.html',
+    'ออกจากระบบ': 'login.html', 'ลองชำระอีกครั้ง': 'checkout.html', 'เปลี่ยนวิธีชำระเงิน': 'checkout.html',
+    'อ่านเพิ่มเติม →': 'about.html', 'ดูวิธีดื่มให้อร่อย ›': 'product.html', 'รายละเอียด': 'tracking.html',
+}
+PAGE_LINKS = {'news.html': {'อ่านเพิ่มเติม →': 'news-detail.html'}}
+
+THAI_CHUNK = re.compile(r'[^\s]*[\u0e00-\u0e7f][^\s]*')
+HDR_H = 109        # height of the shared Header component
+AUTO_LH = None     # Figma "auto" line height -> CSS normal (same Noto Sans Thai metrics)
+
+
+def px(v):
+    v = round(float(v), 2)
+    return ('%g' % v) + 'px'
+
+
+def rgba(c, a=1.0):
+    r, g, b = (round(x * 255) for x in c[:3])
+    a = round(a, 3)
+    return f'rgb({r},{g},{b})' if a >= 1 else f'rgba({r},{g},{b},{a:g})'
+
+
+def inv2(m):
+    (a, c, e), (b, d, f) = m
+    det = a * d - b * c
+    return [[d / det, -c / det, (c * f - d * e) / det], [-b / det, a / det, (b * e - a * f) / det]]
+
+
+def app(m, x, y):
+    return m[0][0] * x + m[0][1] * y + m[0][2], m[1][0] * x + m[1][1] * y + m[1][2]
+
+
+def gradient_css(p, w, h):
+    stops = p['st']
+    op = p.get('o', 1)
+    gi = inv2(p['gt'])
+    if p['t'] == 'GRADIENT_LINEAR':
+        sx, sy = app(gi, 0, .5); ex, ey = app(gi, 1, .5)
+        sx, sy, ex, ey = sx * w, sy * h, ex * w, ey * h
+        dx, dy = ex - sx, ey - sy
+        ang = math.degrees(math.atan2(dx, -dy))
+        ux, uy = math.sin(math.radians(ang)), -math.cos(math.radians(ang))
+        L = abs(w * ux) + abs(h * uy) or 1
+        cx, cy = w / 2, h / 2
+        ts = ((sx - cx) * ux + (sy - cy) * uy) / L + .5
+        te = ((ex - cx) * ux + (ey - cy) * uy) / L + .5
+        parts = [f'{rgba(s[1:4], s[4] * op)} {round((ts + s[0] * (te - ts)) * 100, 2):g}%' for s in stops]
+        return f'linear-gradient({round(ang, 2):g}deg,{",".join(parts)})'
+    cx, cy = app(gi, .5, .5); x1, y1 = app(gi, 1, .5); x2, y2 = app(gi, .5, 1)
+    rx = math.hypot((x1 - cx) * w, (y1 - cy) * h); ry = math.hypot((x2 - cx) * w, (y2 - cy) * h)
+    parts = [f'{rgba(s[1:4], s[4] * op)} {round(s[0] * 100, 2):g}%' for s in stops]
+    return f'radial-gradient(ellipse {px(rx)} {px(ry)} at {px(cx * w)} {px(cy * h)},{",".join(parts)})'
+
+
+class Page:
+    def __init__(self, fname):
+        self.fname = fname
+        self.links = dict(LINKS, **PAGE_LINKS.get(fname, {}))
+        self.images = {}   # hash -> needed css width
+        self.over_header = False
+        self.in_link = False
+
+    # ---------- helpers
+    def pos(self, n, dy=0):
+        (a, c, e), (b, d, f) = n['m']
+        s = []
+        if abs(a - 1) < 1e-3 and abs(d - 1) < 1e-3 and abs(b) < 1e-3 and abs(c) < 1e-3:
+            s.append(f'left:{px(e)};top:{px(f + dy)}')
+        else:
+            s.append(f'left:0;top:0;transform-origin:0 0;transform:matrix({a:g},{b:g},{c:g},{d:g},{e:g},{f + dy:g})')
+        s.append(f'width:{px(n["w"])};height:{px(n["h"])}')
+        if n.get('op', 1) < 1:
+            s.append(f'opacity:{n["op"]:g}')
+        return s
+
+    def radius(self, n):
+        if n.get('ell'):
+            return 'border-radius:50%'
+        cr = n.get('cr')
+        if not cr:
+            return ''
+        if isinstance(cr, list):
+            return 'border-radius:' + ' '.join(px(v) for v in cr)
+        return f'border-radius:{px(cr)}'
+
+    def text_of(self, n):
+        if n['k'] == 'text':
+            return ''.join(s['c'] for s in n['seg'])
+        return ''.join(self.text_of(k) for k in n.get('kids', []) if k['k'] in ('text', 'box', 'grp'))
+
+    def note_img(self, p, w, h):
+        it = p.get('it') or [[1, 0, 0], [0, 1, 0]]
+        need = w / it[0][0] if p.get('sm') == 'CROP' and it[0][0] else w
+        if p.get('sm') in ('FILL', 'FIT'):
+            need = max(w, h) * 1.0
+        self.images[p['h']] = max(self.images.get(p['h'], 0), need)
+
+    def img_html(self, p, w, h, radius):
+        src = IMG + p['h'][:12] + '.webp'
+        self.note_img(p, w, h)
+        op = f';opacity:{p["o"]:g}' if p.get('o', 1) < 1 else ''
+        sm = p.get('sm')
+        if sm == 'CROP':
+            it = p.get('it') or [[1, 0, 0], [0, 1, 0]]
+            (A, B, C), (D, E, F) = inv2(it)
+            mat = f'matrix({A:.5g},{D * h / w:.5g},{B * w / h:.5g},{E:.5g},{C * w:.5g},{F * h:.5g})'
+            return (f'<div class="gfi"{"" if not radius else f" style=\"{radius}\""}><img src="{src}" alt="" loading="lazy" '
+                    f'style="left:0;top:0;width:{px(w)};height:{px(h)};transform-origin:0 0;transform:{mat}{op}"></div>')
+        fit = 'contain' if sm == 'FIT' else 'cover'
+        if sm == 'TILE':
+            return f'<div class="gfi" style="background:url({src}) repeat;background-size:auto{op}{";" + radius if radius else ""}"></div>'
+        return f'<img class="gfi" src="{src}" alt="" loading="lazy" style="object-fit:{fit}{op}{";" + radius if radius else ""}">'
+
+    # ---------- nodes
+    def node(self, n, dy=0):
+        k = n['k']
+        if k == 'grp':
+            return ''.join(self.node(c, dy) for c in n['kids'])
+        if k == 'svg':
+            st = f'left:{px(n["x"])};top:{px(n["y"] + dy)}'
+            if n.get('op', 1) < 1:
+                st += f';opacity:{n["op"]:g}'
+            svg = n['svg'].replace('<svg ', f'<svg class="gfv" style="{st}" aria-hidden="true" ', 1)
+            return svg
+        if k == 'text':
+            return self.text(n, dy)
+        if k in ('HDR', 'FTR'):
+            return ''
+        return self.box(n, dy)
+
+    def box(self, n, dy):
+        st = self.pos(n, dy)
+        rad = self.radius(n)
+        if rad:
+            st.append(rad)
+        fills = n.get('f') if isinstance(n.get('f'), list) else []
+        bgs, imgs = [], []
+        for p in fills:
+            if p['t'] == 'SOLID':
+                bgs.append(rgba(p['c'], p.get('o', 1)))
+            elif p['t'].startswith('GRADIENT'):
+                bgs.append(gradient_css(p, n['w'], n['h']))
+            elif p['t'] == 'IMAGE':
+                imgs.append(p)
+        if bgs:
+            # CSS layers: first = top; Figma: last = top. A solid colour must be the bottom layer.
+            layers = []
+            for b in reversed(bgs):
+                layers.append(b if 'gradient' in b else f'linear-gradient({b},{b})')
+            st.append('background:' + ','.join(layers))
+        shadows, filters = [], []
+        for e in n.get('ef', []):
+            off = e.get('off', [0, 0]); c = rgba(e['c'][:3], e['c'][3]) if e.get('c') else 'rgba(0,0,0,.25)'
+            if e['t'] == 'DROP_SHADOW':
+                # Figma ignores spread on frames that do not clip their content
+                sp = e.get('sp', 0) if (n.get('clip') or n.get('ty') != 'FRAME') else 0
+                if bgs or n.get('s'):
+                    shadows.append(f'{px(off[0])} {px(off[1])} {px(e["r"])} {px(sp)} {c}')
+                else:
+                    filters.append(f'drop-shadow({px(off[0])} {px(off[1])} {px(e["r"] / 2)} {c})')
+            elif e['t'] == 'INNER_SHADOW':
+                shadows.append(f'inset {px(off[0])} {px(off[1])} {px(e["r"])} {px(e.get("sp", 0))} {c}')
+            elif e['t'] == 'LAYER_BLUR':
+                filters.append(f'blur({px(e["r"] / 2)})')
+            elif e['t'] == 'BACKGROUND_BLUR':
+                st.append(f'backdrop-filter:blur({px(e["r"] / 2)})')
+        inner_sh = [s for s in shadows if s.startswith('inset')]
+        outer_sh = [s for s in shadows if not s.startswith('inset')]
+        if outer_sh:
+            st.append('box-shadow:' + ','.join(outer_sh))
+        if filters:
+            st.append('filter:' + ' '.join(filters))
+        if n.get('clip') or imgs:
+            st.append('overflow:hidden')
+        tag, attr = 'div', ''
+        label = self.text_of(n).strip()
+        linked = not self.in_link and label in self.links and n['w'] <= 420 and n['h'] <= 120
+        if linked:
+            tag, attr = 'a', f' href="{self.links[label]}"'
+            self.in_link = True
+        inner = ''.join(self.img_html(p, n['w'], n['h'], rad) for p in imgs)
+        inner += ''.join(self.node(c) for c in n.get('kids', []))
+        if linked:
+            self.in_link = False
+        if inner_sh:
+            inner += f'<i class="gfo" style="box-shadow:{",".join(inner_sh)}{";" + rad if rad else ""}"></i>'
+        if n.get('s'):
+            inner += self.stroke(n, rad)
+        return f'<{tag} class="gfb"{attr} style="{";".join(st)}">{inner}</{tag}>'
+
+    def stroke(self, n, rad):
+        p = n['s'][0]
+        if p['t'] != 'SOLID':
+            return ''
+        col = rgba(p['c'], p.get('o', 1))
+        sw = n.get('sw', 1)
+        style = 'dashed' if n.get('dash') else 'solid'
+        if isinstance(sw, list):
+            t, r, b, l = sw
+            bw = f'border-width:{px(t)} {px(r)} {px(b)} {px(l)}'
+            mx = max(sw)
+        else:
+            bw = f'border-width:{px(sw)}'
+            mx = sw
+        ins = {'INSIDE': 0, 'CENTER': -mx / 2, 'OUTSIDE': -mx}.get(n.get('sa'), 0)
+        r = ''
+        if rad and 'cr' in n and not isinstance(n['cr'], list) and ins:
+            r = f';border-radius:{px(n["cr"] - ins)}'
+        elif rad:
+            r = ';' + rad
+        return f'<i class="gfo" style="inset:{px(ins)};border:0 {style} {col};{bw}{r}"></i>'
+
+    def text(self, n, dy):
+        st = self.pos(n, dy)
+        segs = n['seg']
+        ar = n.get('ar')
+        ah = n.get('ah', 'LEFT'); av = n.get('av', 'TOP')
+        st.append('justify-content:' + {'TOP': 'flex-start', 'CENTER': 'center', 'BOTTOM': 'flex-end'}[av])
+        st.append('align-items:' + ({'LEFT': 'flex-start', 'CENTER': 'center', 'RIGHT': 'flex-end'}.get(ah, 'stretch')
+                                    if ar == 'WIDTH_AND_HEIGHT' else 'stretch'))
+        st.append('text-align:' + {'LEFT': 'left', 'CENTER': 'center', 'RIGHT': 'right', 'JUSTIFIED': 'justify'}[ah])
+        if ar == 'WIDTH_AND_HEIGHT':
+            st.append('white-space:pre')
+        b = segs[0]
+
+        def seg_style(s, base=None):
+            out = []
+            def diff(key):
+                return base is None or s.get(key) != base.get(key)
+            if diff('fs'): out.append(f'font-size:{px(s["fs"])}')
+            if diff('wt'): out.append(f'font-weight:{s["wt"]}')
+            if diff('f'):
+                f = [p for p in s['f'] if p['t'] == 'SOLID']
+                out.append('color:' + (rgba(f[-1]['c'], f[-1].get('o', 1)) if f else 'transparent'))
+            if diff('lh'):
+                lh = s['lh']
+                out.append('line-height:' + ('normal' if lh is None else (lh if isinstance(lh, str) else px(lh))))
+            if diff('ls') and (s.get('ls') or base is not None): out.append(f'letter-spacing:{px(s.get("ls") or 0)}')
+            if diff('td') and s.get('td'): out.append('text-decoration:' + s['td'].lower().replace('strikethrough', 'line-through') + ';text-underline-offset:3px')
+            if diff('tc') and s.get('tc'): out.append('text-transform:' + {'UPPER': 'uppercase', 'LOWER': 'lowercase', 'TITLE': 'capitalize'}.get(s['tc'], 'none'))
+            if diff('fam') and s.get('fam') and s['fam'] != 'Noto Sans Thai': out.append(f"font-family:'{s['fam']}','Noto Sans Thai',sans-serif")
+            return out
+        st += seg_style(b)
+        if n.get('s') and n['s'][0]['t'] == 'SOLID':
+            st.append(f'-webkit-text-stroke:{px(n.get("sw", 1))} {rgba(n["s"][0]["c"], n["s"][0].get("o", 1))}')
+        if n.get('ml'):
+            st.append(f'-webkit-line-clamp:{n["ml"]}')
+        full = ''.join(s['c'] for s in segs).replace('\u2028', '\n')
+        parts = []
+        for s in segs:
+            txt = html.escape(s['c'].replace('\u2028', '\n'))
+            if ar != 'WIDTH_AND_HEIGHT':
+                # Figma wraps Thai only at spaces: keep each space-separated Thai chunk together
+                txt = THAI_CHUNK.sub(lambda m: f'<span class="nw">{m.group(0)}</span>', txt)
+            ss = seg_style(s, b)
+            parts.append(f'<span style="{";".join(ss)}">{txt}</span>' if ss else txt)
+        inner = ''.join(parts)
+        label = full.strip()
+        tag, attr = 'div', ''
+        if not self.in_link and label in self.links and (segs[0].get('td') or n['w'] < 300):
+            tag, attr = 'a', f' href="{self.links[label]}"'
+        return f'<{tag} class="gft"{attr} style="{";".join(st)}"><p>{inner}</p></{tag}>'
+
+    # ---------- page
+    def build(self, fid, title_th, title_en):
+        d = json.loads((FIG / (fid.replace(':', '-') + '.json')).read_text())
+        root = d['root']
+        kids = root['kids']
+        hdr = next((k for k in kids if k['k'] == 'HDR'), None)
+        ftr = next((k for k in kids if k['k'] == 'FTR'), None)
+        over = next((k for k in kids if k.get('n') == 'Header' and k['k'] == 'box'), None)
+        top = HDR_H if hdr else 0
+        bottom = ftr['m'][1][2] if ftr else root['h']
+        H = bottom - top
+        dy = -top
+        bands, body = [], []
+        for k in kids:
+            if k is over or k['k'] in ('HDR', 'FTR'):
+                continue
+            body.append(self.node(k, dy))
+            if k['k'] == 'box' and k['m'][0][2] <= 0 and k['m'][0][2] + k['w'] >= 1280 and isinstance(k.get('f'), list) and k['f']:
+                p = k['f'][-1]
+                col = rgba(p['c'], p.get('o', 1)) if p['t'] == 'SOLID' else (rgba(p['st'][-1][1:4], p['st'][-1][4]) if 'st' in p else None)
+                if col:
+                    bands.append(f'<div class="fband" style="top:{px(k["m"][1][2] + dy)};height:{px(k["h"])};background:{col}"></div>')
+        rootbg = ''
+        rf = root.get('f') if isinstance(root.get('f'), list) else []
+        if rf and rf[-1]['t'] == 'SOLID':
+            rootbg = 'background:' + rgba(rf[-1]['c'], rf[-1].get('o', 1)) + ';'
+        current = self.fname if self.fname != 'index.html' else ''
+        out = head(title_th, title_en, '')
+        out = out.replace('wght@400;600;700;800', 'wght@400;500;600;700;800')
+        out = out.replace('<link rel="stylesheet" href="assets/site.css">',
+                          '<link rel="stylesheet" href="assets/site.css">\n<link rel="stylesheet" href="assets/figma.css">')
+        out += header(over=bool(over), current=current)
+        out += (f'<main class="fpg" data-w="1280" style="height:{px(H)};{rootbg}">\n' + ''.join(bands) +
+                f'\n<div class="fst">\n' + '\n'.join(body) + '\n</div></main>\n')
+        out += footer() + tail()
+        return out
+
+
+def make_images(raw_dir, needs):
+    from PIL import Image
+    dst = ROOT / IMG
+    dst.mkdir(parents=True, exist_ok=True)
+    for h, cssw in sorted(needs.items()):
+        src = pathlib.Path(raw_dir) / h
+        im = Image.open(src)
+        im.load()
+        target = min(im.width, max(64, int(math.ceil(cssw * 2))))
+        if target < im.width:
+            im = im.resize((target, max(1, round(im.height * target / im.width))), Image.LANCZOS)
+        if im.mode not in ('RGB', 'RGBA'):
+            im = im.convert('RGBA')
+        im.save(dst / (h[:12] + '.webp'), 'WEBP', quality=82, method=6)
+
+
+def main():
+    raw = sys.argv[sys.argv.index('--raw') + 1] if '--raw' in sys.argv else None
+    needs = {}
+    for fname, (fid, th, en) in PAGES.items():
+        pg = Page(fname)
+        (ROOT / fname).write_text(pg.build(fid, th, en), encoding='utf-8')
+        for h, w in pg.images.items():
+            needs[h] = max(needs.get(h, 0), w)
+        print('wrote', fname)
+    if raw:
+        make_images(raw, needs)
+        print('images', len(needs))
+    missing = [h for h in needs if not (ROOT / IMG / (h[:12] + '.webp')).exists()]
+    if missing:
+        print('MISSING images:', missing)
+
+
+if __name__ == '__main__':
+    main()
