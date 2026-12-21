@@ -120,6 +120,7 @@ class Page:
         self.in_link = False
         self.input_box = None   # box currently rendered as a form field
         self.bg = '#fff'        # nearest opaque solid background (for outside text strokes)
+        self.page_bg = '#fff'
 
     # ---------- helpers
     def pos(self, n, dy=0):
@@ -254,7 +255,12 @@ class Page:
         outer_bg = self.bg
         if fills and fills[-1]['t'] == 'SOLID' and fills[-1].get('o', 1) == 1 and not imgs:
             self.bg = rgba(fills[-1]['c'])
-        inner += ''.join(self.node(c) for c in n.get('kids', []))
+        kids = n.get('kids', [])
+        if name == 'คูปอง':
+            # notch circles sit centred on the tear line (x = 0)
+            kids = [dict(c, m=[[c['m'][0][0], c['m'][0][1], -c['w'] / 2], c['m'][1]])
+                    if c.get('n') == 'span' and c['w'] == c['h'] and c['m'][0][2] < 0 else c for c in kids]
+        inner += ''.join(self.node(c) for c in kids)
         self.bg = outer_bg
         self.input_box = None
         if linked:
@@ -297,6 +303,12 @@ class Page:
         w, h = n['w'], n['h']
         da = ' '.join(f'{v:g}' for v in n['dash'])
         k = {'INSIDE': 0.5, 'CENTER': 0, 'OUTSIDE': -0.5}.get(n.get('sa'), 0.5)
+        if isinstance(sw, list) and n.get('n') == 'คูปอง' and sw[:3] == [0, 0, 0] and sw[3]:
+            # coupon tear line: centred on the seam between the two halves (through the middle of the
+            # notches), in the page colour so it reads as a perforation
+            return (f'<svg class="gfo" width="{w:g}" height="{h:g}" style="overflow:visible" aria-hidden="true">'
+                    f'<line x1="0" y1="0" x2="0" y2="{h:g}" stroke="{self.page_bg}" stroke-width="{sw[3]:g}" '
+                    f'stroke-dasharray="{da}"/></svg>')
         if isinstance(sw, list):
             t, r, b, l = sw
             segs = []
@@ -474,6 +486,7 @@ class Page:
         rf0 = root.get('f') if isinstance(root.get('f'), list) else []
         if rf0 and rf0[-1]['t'] == 'SOLID':
             self.bg = rgba(rf0[-1]['c'])
+        self.page_bg = self.bg
         for k in kids:
             if k is over or k['k'] in ('HDR', 'FTR'):
                 continue
