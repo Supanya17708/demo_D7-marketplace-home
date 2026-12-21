@@ -5,6 +5,7 @@
 - เปิดดู: https://supanya17708.github.io/demo_D7-marketplace-home/
 - หน้าร้าน: about, products, product, cart, checkout, login, account, tracking, news, promotions, contact, news-detail, order-result, search
 - หน้าร้านทั้ง 15 หน้า (มุมมองเว็บ 1280px) สร้างจากไฟล์ Figma "หน้าร้าน (Storefront)" โดยตรงด้วย `python3 tools/build_figma.py` (ข้อมูลเลเยอร์อยู่ใน `tools/figma/*.json`, รูปจริงจาก Figma อยู่ใน `assets/fig/`) จอที่แคบกว่า 1280px จะย่อทั้งหน้าลงตามสัดส่วน
+- ดึงข้อมูลเลเยอร์จาก Figma ใหม่: รัน `tools/figma_extract.js` ผ่านเครื่องมือ use_figma ของ Figma MCP (ตั้ง `FRAME_IDS`, `MODE='full'`, `PART`, `CHUNK`) แล้วต่อชิ้นที่ได้เป็น `tools/figma/<frame-id>.json` จากนั้นรัน `python3 tools/build_figma.py`
 - ข้อความ ราคา และภาพเป็นข้อมูลตัวอย่าง ยังสั่งซื้อจริงไม่ได้
 
 ## ระบบหลังบ้าน (Demo)

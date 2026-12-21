@@ -119,6 +119,7 @@ class Page:
         self.over_header = False
         self.in_link = False
         self.input_box = None   # box currently rendered as a form field
+        self.bg = '#fff'        # nearest opaque solid background (for outside text strokes)
 
     # ---------- helpers
     def pos(self, n, dy=0):
@@ -250,7 +251,11 @@ class Page:
         if field:
             self.input_box = n
         inner = ''.join(self.img_html(p, n['w'], n['h'], rad) for p in imgs)
+        outer_bg = self.bg
+        if fills and fills[-1]['t'] == 'SOLID' and fills[-1].get('o', 1) == 1 and not imgs:
+            self.bg = rgba(fills[-1]['c'])
         inner += ''.join(self.node(c) for c in n.get('kids', []))
+        self.bg = outer_bg
         self.input_box = None
         if linked:
             self.in_link = False
@@ -348,17 +353,44 @@ class Page:
             return out
         st += seg_style(b)
         if n.get('s') and n['s'][0]['t'] == 'SOLID':
-            st.append(f'-webkit-text-stroke:{px(n.get("sw", 1))} {rgba(n["s"][0]["c"], n["s"][0].get("o", 1))}')
+            sw = n.get('sw', 1)
+            if n.get('sa') == 'OUTSIDE' and 'color:transparent' in st:
+                # outline-only text with an outside stroke: draw it twice as wide under a fill of the
+                # backdrop colour, so only the outer half shows (as in Figma)
+                st[st.index('color:transparent')] = 'color:' + self.bg
+                st.append('paint-order:stroke fill')
+                sw *= 2
+            st.append(f'-webkit-text-stroke:{px(sw)} {rgba(n["s"][0]["c"], n["s"][0].get("o", 1))}')
         if n.get('ml'):
             st.append(f'-webkit-line-clamp:{n["ml"]}')
         full = ''.join(s['c'] for s in segs).replace('\u2028', '\n')
+        # Mixed line heights: Figma sizes each line by its own characters, so drop the paragraph strut
+        # (font-size/line-height 0 on <p>) and give every run its full style
+        # trailing runs that are only blank space draw nothing: let them share the previous line height
+        while len(segs) > 1 and not segs[-1]['c'].strip() and segs[-1].get('lh') != segs[-2].get('lh'):
+            segs = segs[:-1] + [dict(segs[-1], lh=segs[-2].get('lh'), fs=segs[-2]['fs'])]
+        mixed = len({s.get('lh') for s in segs}) > 1 or (
+            segs[0]['c'].endswith('\n') and any(s['fs'] != segs[0]['fs'] for s in segs[1:]))
+        prev_lh = None
         parts = []
         for s in segs:
             txt = html.escape(s['c'].replace('\u2028', '\n'))
             if ar != 'WIDTH_AND_HEIGHT':
                 # Figma wraps Thai only at spaces: keep each space-separated Thai chunk together
                 txt = THAI_CHUNK.sub(lambda m: f'<span class="nw">{m.group(0)}</span>', txt)
-            ss = seg_style(s, b)
+            if mixed and parts and s.get('lh') != prev_lh:
+                # Figma spaces each line by the line height of the run that follows the break: carry the
+                # previous run's closing newline over, or put a zero-width space (it hangs at the line end)
+                if parts[-1].endswith('\n</span>'):
+                    parts[-1] = parts[-1][:-8] + '</span>'
+                    txt = '\n' + txt
+                else:
+                    txt = '\u200b' + txt
+            prev_lh = s.get('lh')
+            ss = seg_style(s, None if mixed else b)
+            if mixed and parts and segs[0]['c'].endswith('\n') and s['fs'] != segs[0]['fs']:
+                # Figma sets a smaller font a little lower in its line than the browser does
+                ss.append(f'position:relative;top:{px(round(0.28 * (segs[0]["fs"] - s["fs"]), 1))}')
             parts.append(f'<span style="{";".join(ss)}">{txt}</span>' if ss else txt)
         inner = ''.join(parts)
         label = full.strip()
@@ -367,7 +399,8 @@ class Page:
         tag, attr = 'div', ''
         if not self.in_link and label in self.links and (segs[0].get('td') or n['w'] < 300):
             tag, attr = 'a', f' href="{self.links[label]}"'
-        return f'<{tag} class="gft"{attr} style="{";".join(st)}"><p>{inner}</p></{tag}>'
+        pst = ' style="font-size:0;line-height:0"' if mixed else ''
+        return f'<{tag} class="gft"{attr} style="{";".join(st)}"><p{pst}>{inner}</p></{tag}>'
 
     # ---------- page
     def build(self, fid, title_th, title_en):
@@ -382,6 +415,9 @@ class Page:
         H = bottom - top
         dy = -top
         bands, body = [], []
+        rf0 = root.get('f') if isinstance(root.get('f'), list) else []
+        if rf0 and rf0[-1]['t'] == 'SOLID':
+            self.bg = rgba(rf0[-1]['c'])
         for k in kids:
             if k is over or k['k'] in ('HDR', 'FTR'):
                 continue

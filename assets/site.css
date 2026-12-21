@@ -47,6 +47,8 @@ a{color:inherit}
 .ftr h4{margin:0;color:var(--gold);font-size:15px;font-weight:600;line-height:28.5px}
 .ftr .mid{text-align:center}
 .ftr .mid small{display:block;font-size:13px;line-height:24.7px;margin:4px 0 6px}
+.ftr .mid small.follow{margin-top:6px}
+.ftr .mid small b{font-weight:600}
 .ftr .fis{display:flex;gap:10px;justify-content:center}
 .fi{width:44px;height:44px;border-radius:22px;border:1px solid rgba(255,255,255,.55);display:flex;align-items:center;justify-content:center;transition:background .2s}
 .fi:hover{background:rgba(255,255,255,.15)}

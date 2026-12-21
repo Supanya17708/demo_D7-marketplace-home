@@ -59,16 +59,18 @@ FOOT_LINKS = [('about.html', 'เกี่ยวกับเรา', 'About us')
 
 def footer():
     links = ''.join(f'<a href="{h}" data-en="{en}">{th}</a>' for h, th, en in FOOT_LINKS)
-    shops = ''.join(f'<a class="fi" href="#" aria-label="{n}" title="{n}"><img src="{I}icons/{f}.svg" alt=""></a>'
-                    for f, n in [('shopee', 'Shopee'), ('lazada', 'Lazada'), ('tiktok', 'TikTok Shop')])
-    social = ''.join(f'<a class="fi" href="#" aria-label="{n}" title="{n}"><img src="{I}icons/{f}.svg" alt=""></a>'
-                     for f, n in [('line', 'LINE'), ('facebook', 'Facebook'), ('tiktok', 'TikTok')])
+    def icons(items):
+        return ''.join(f'<a class="fi" href="#" aria-label="{n}" title="{n}"><img src="{I}icons/f-{f}.webp" alt="" style="width:{w}px;height:{w}px"></a>'
+                       for f, n, w in items)
+    shops = icons([('shopee', 'Shopee', 35), ('lazada', 'Lazada', 33)])
+    social = icons([('facebook', 'Facebook', 28), ('x', 'X', 24), ('instagram', 'Instagram', 28),
+                    ('tiktok', 'TikTok', 28), ('line', 'LINE', 33)])
     return f'''<footer class="ftr" data-w="1280" data-min="901"><div class="wrap">
 <a class="flogo" href="index.html" aria-label="D7"><img src="{I}logo-gold.webp" alt="D7"></a>
 <div class="links">{links}</div>
 <div class="mid">{t('ร้านออนไลน์ / ติดตามเรา', 'Online stores / Follow us', 'h4')}
 {t('ร้านค้าออนไลน์', 'Online stores', 'small')}<div class="fis">{shops}</div>
-{t('ติดตามเรา', 'Follow us', 'small')}<div class="fis">{social}</div></div>
+{t('ช่องทางการติดตาม <b>D7 Thailand</b>', 'Follow <b>D7 Thailand</b>', 'small', 'follow')}<div class="fis">{social}</div></div>
 <div class="app">{t('แอป D7', 'D7 app', 'h4')}<a href="#">App Store · Google Play</a>{t('นโยบายความเป็นส่วนตัว (PDPA)', 'Privacy policy (PDPA)', 'a', attrs='href="#"')}{t('เงื่อนไขการใช้งาน', 'Terms of use', 'a', attrs='href="#"')}</div>
 </div></footer>
 '''
