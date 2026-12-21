@@ -11,7 +11,7 @@ Run from the repo root:  python3 tools/build_figma.py
 Optional, to refresh images from raw Figma downloads (files named by image hash):
     python3 tools/build_figma.py --raw /path/to/raw
 """
-import html, json, math, pathlib, re, sys
+import html, json, math, pathlib, re, sys, urllib.parse
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'tools'))
@@ -436,8 +436,18 @@ class Page:
                 col = re.search(r'<path [^>]*fill="([^"]+)"', n['svg'])
                 vb = re.search(r'viewBox="0 0 [\d.]+ ([\d.]+)"', n['svg'])
                 if n['w'] >= 1270 and m and col and vb and oy + n['y'] + n['h'] >= sy + sh - 2:
-                    top = oy + n['y'] + float(m.group(1)) * n['h'] / float(vb.group(1))
                     bot = max(sy + sh, oy + n['y'] + n['h'])
+                    mid = re.search(r'[ C]640 ([\d.]+)C', n['svg'])
+                    if mid and abs(float(mid.group(1)) - float(m.group(1))) < 0.01:
+                        # the wave repeats every 640px: tile it across the whole screen, lined up with the frame
+                        uri = 'data:image/svg+xml,' + urllib.parse.quote(n['svg'].replace('<svg ', '<svg preserveAspectRatio="none" ', 1), safe='')
+                        y0 = math.floor(oy + n['y'] + dy)
+                        out.append(f'<div class="fband" style="top:{px(y0)};height:{px(math.ceil(bot + dy) - y0 + 1)};'
+                                   f'background:url(&quot;{uri}&quot;) calc(50% + {px(n["x"] + sec["m"][0][2])}) '
+                                   f'{px(round(oy + n["y"] + dy - y0, 1))}/{px(n["w"])} {px(n["h"])} repeat-x,'
+                                   f'linear-gradient({col.group(1)},{col.group(1)}) 0 {px(round(oy + n["y"] + n["h"] + dy - y0 - 1, 1))}/100% 100% no-repeat"></div>')
+                        return
+                    top = oy + n['y'] + float(m.group(1)) * n['h'] / float(vb.group(1))
                     out.append(f'<div class="fband" style="top:{px(math.floor(top + dy))};height:{px(math.ceil(bot + dy) - math.floor(top + dy) + 1)};'
                                f'background:{col.group(1)}"></div>')
                 return
