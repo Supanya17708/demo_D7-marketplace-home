@@ -274,7 +274,9 @@ class Page:
             return ''
         col = rgba(p['c'], p.get('o', 1))
         sw = n.get('sw', 1)
-        style = 'dashed' if n.get('dash') else 'solid'
+        if n.get('dash'):
+            return self.dashed(n, col, sw)
+        style = 'solid'
         if isinstance(sw, list):
             t, r, b, l = sw
             bw = f'border-width:{px(t)} {px(r)} {px(b)} {px(l)}'
@@ -289,6 +291,28 @@ class Page:
         elif rad:
             r = ';' + rad
         return f'<i class="gfo" style="inset:{px(ins)};border:0 {style} {col};{bw}{r}"></i>'
+
+    def dashed(self, n, col, sw):
+        """CSS dashed borders use their own dash length: draw Figma's dash pattern with SVG."""
+        w, h = n['w'], n['h']
+        da = ' '.join(f'{v:g}' for v in n['dash'])
+        k = {'INSIDE': 0.5, 'CENTER': 0, 'OUTSIDE': -0.5}.get(n.get('sa'), 0.5)
+        if isinstance(sw, list):
+            t, r, b, l = sw
+            segs = []
+            if t: segs.append((0, t * k, w, t * k, t))
+            if r: segs.append((w - r * k, 0, w - r * k, h, r))
+            if b: segs.append((0, h - b * k, w, h - b * k, b))
+            if l: segs.append((l * k, 0, l * k, h, l))
+            shapes = ''.join(f'<line x1="{x1:g}" y1="{y1:g}" x2="{x2:g}" y2="{y2:g}" stroke-width="{v:g}"/>'
+                             for x1, y1, x2, y2, v in segs)
+        else:
+            o = sw * k
+            cr = n.get('cr') if isinstance(n.get('cr'), (int, float)) else 0
+            shapes = (f'<rect x="{o:g}" y="{o:g}" width="{w - 2 * o:g}" height="{h - 2 * o:g}" '
+                      f'rx="{max(0, cr - o):g}" stroke-width="{sw:g}"/>')
+        return (f'<svg class="gfo" width="{w:g}" height="{h:g}" style="overflow:visible" fill="none" stroke="{col}" '
+                f'stroke-dasharray="{da}" aria-hidden="true">{shapes}</svg>')
 
     def field(self, n, st):
         box = self.input_box
@@ -402,6 +426,28 @@ class Page:
         pst = ' style="font-size:0;line-height:0"' if mixed else ''
         return f'<{tag} class="gft"{attr} style="{";".join(st)}"><p{pst}>{inner}</p></{tag}>'
 
+    def wave_bands(self, sec, dy):
+        """A full-width wave drawn at the bottom of a section is only 1280px wide: on wider screens
+        carry its colour out to both edges from the height where the wave meets the frame edge."""
+        out, sy, sh = [], sec['m'][1][2], sec['h']
+        def walk(n, oy):
+            if n.get('k') == 'svg':
+                m = re.search(r'<path d="M0 ([\d.]+)', n['svg'])
+                col = re.search(r'<path [^>]*fill="([^"]+)"', n['svg'])
+                vb = re.search(r'viewBox="0 0 [\d.]+ ([\d.]+)"', n['svg'])
+                if n['w'] >= 1270 and m and col and vb and oy + n['y'] + n['h'] >= sy + sh - 2:
+                    top = oy + n['y'] + float(m.group(1)) * n['h'] / float(vb.group(1))
+                    bot = max(sy + sh, oy + n['y'] + n['h'])
+                    out.append(f'<div class="fband" style="top:{px(math.floor(top + dy))};height:{px(math.ceil(bot + dy) - math.floor(top + dy) + 1)};'
+                               f'background:{col.group(1)}"></div>')
+                return
+            base = oy + (n['m'][1][2] if n.get('k') == 'box' else 0)
+            for c in n.get('kids') or []:
+                walk(c, base)
+        for c in sec.get('kids') or []:
+            walk(c, sy)
+        return out
+
     # ---------- page
     def build(self, fid, title_th, title_en):
         d = json.loads((FIG / (fid.replace(':', '-') + '.json')).read_text())
@@ -425,8 +471,18 @@ class Page:
             if k['k'] == 'box' and k['m'][0][2] <= 0 and k['m'][0][2] + k['w'] >= 1280 and isinstance(k.get('f'), list) and k['f']:
                 p = k['f'][-1]
                 col = rgba(p['c'], p.get('o', 1)) if p['t'] == 'SOLID' else (rgba(p['st'][-1][1:4], p['st'][-1][4]) if 'st' in p else None)
+                if p['t'].startswith('GRADIENT'):
+                    # use the section's own gradient (anchored to the centred 1280 frame) so the band
+                    # outside the frame continues it without a seam
+                    g = gradient_css(p, k['w'], k['h'])
+                    m = re.search(r' at ([-\d.]+)px ', g)
+                    if p['t'] == 'GRADIENT_RADIAL' and m:
+                        col = g.replace(m.group(0), f' at calc(50% + {px(round(float(m.group(1)) + k["m"][0][2] - 640, 2))}) ')
+                    elif p['t'] == 'GRADIENT_LINEAR' and re.match(r'linear-gradient\((180|0)deg', g):
+                        col = g
                 if col:
                     bands.append(f'<div class="fband" style="top:{px(k["m"][1][2] + dy)};height:{px(k["h"])};background:{col}"></div>')
+                bands += self.wave_bands(k, dy)
         rootbg = ''
         rf = root.get('f') if isinstance(root.get('f'), list) else []
         if rf and rf[-1]['t'] == 'SOLID':
