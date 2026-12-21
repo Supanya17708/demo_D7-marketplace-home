@@ -57,10 +57,21 @@ FOOT_LINKS = [('about.html', 'เกี่ยวกับเรา', 'About us')
               ('news.html', 'ข่าวสารกิจกรรม', 'News & events'), ('promotions.html', 'โปรโมชั่น', 'Promotions'),
               ('tracking.html', 'ติดตามพัสดุ', 'Track parcel'), ('contact.html', 'ติดต่อเรา', 'Contact us')]
 
+# Official D7 Thailand channels (from the client, 2026-12-21)
+SOCIAL = {
+    'facebook': 'https://www.facebook.com/share/1AMg75SuM9/?mibextid=wwXIfr',
+    'x': 'https://x.com/D7Thailand',
+    'instagram': 'https://www.instagram.com/d7official_th/',
+    'tiktok': 'https://www.tiktok.com/@d7thailand?_r=1&_t=ZS-9CLrCIWH55o',
+    'shopee': 'https://th.shp.ee/ohgreixy',
+    'lazada': 'https://s.lazada.co.th/s.09czgM',
+    'line': 'https://line.me/R/ti/p/@087hazas?ts=07091256&oat_content=url#~',
+}
+
 def footer():
     links = ''.join(f'<a href="{h}" data-en="{en}">{th}</a>' for h, th, en in FOOT_LINKS)
     def icons(items):
-        return ''.join(f'<a class="fi" href="#" aria-label="{n}" title="{n}"><img src="{I}icons/f-{f}.webp" alt="" style="width:{w}px;height:{w}px"></a>'
+        return ''.join(f'<a class="fi" href="{html.escape(SOCIAL[f])}" target="_blank" rel="noopener" aria-label="{n}" title="{n}"><img src="{I}icons/f-{f}.webp" alt="" style="width:{w}px;height:{w}px"></a>'
                        for f, n, w in items)
     shops = icons([('shopee', 'Shopee', 35), ('lazada', 'Lazada', 33)])
     social = icons([('facebook', 'Facebook', 28), ('x', 'X', 24), ('instagram', 'Instagram', 28),

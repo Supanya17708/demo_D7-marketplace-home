@@ -227,7 +227,7 @@
         click(el, function () {
           var m = document.createElement('div');
           m.className = 'gmodal';
-          m.innerHTML = '<div><span>▶ วิดีโอโฆษณา D7</span><small>วิดีโอจริงจะใส่เมื่อได้ไฟล์จากทีมการตลาด (Demo)</small><button aria-label="ปิด">×</button></div>';
+          m.innerHTML = '<div><iframe src="https://drive.google.com/file/d/1JqNftZ9XpltV_SBlcnC4JyCDfkbBiaux/preview" title="วิดีโอโฆษณา D7" allow="autoplay; fullscreen" allowfullscreen></iframe><button aria-label="ปิด">×</button></div>';
           m.addEventListener('click', function (e) { if (e.target === m || e.target.tagName === 'BUTTON') m.remove(); });
           document.body.appendChild(m);
         });
